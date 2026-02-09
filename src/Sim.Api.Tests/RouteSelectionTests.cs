@@ -52,7 +52,7 @@ public class RouteSelectionTests : SimulationTestBase
 
         response = await SimulatorClient.GetAsync("/api/test");
 
-        Assert.AreEqual((int)response.StatusCode, 400);
+        Assert.AreEqual(400, (int)response.StatusCode);
         Assert.Contains("Out of tape", await response.Content.ReadAsStringAsync(), "Response should be out of tape");
     }
 

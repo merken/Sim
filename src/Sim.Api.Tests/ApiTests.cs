@@ -16,7 +16,7 @@ public class ApiTests : SimulationTestBase
     {
         var response = await SimulatorClient.GetAsync("/api/doesnotexist");
 
-        Assert.AreEqual((int)response.StatusCode, 404, "404 is expected");
+        Assert.AreEqual(404, (int)response.StatusCode, "404 is expected");
     }
 
     [TestMethod]
@@ -26,7 +26,7 @@ public class ApiTests : SimulationTestBase
             SimulationsDataEntryModel.PersistenceOnce,
             SimulationsDataEntryModel.ResponseOK200, "Test response", responseContentType: "text/plain"));
 
-        Assert.AreEqual((int)response.StatusCode, 400, "Bad request is expected");
+        Assert.AreEqual(400, (int)response.StatusCode, "Bad request is expected");
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains("The Route field is required", content, "Bad request is expected");
     }
@@ -38,7 +38,7 @@ public class ApiTests : SimulationTestBase
             SimulationsDataEntryModel.PersistenceOnce,
             SimulationsDataEntryModel.ResponseOK200, "Test response", responseContentType: "text/plain"));
 
-        Assert.AreEqual((int)response.StatusCode, 400, "Bad request is expected");
+        Assert.AreEqual(400, (int)response.StatusCode, "Bad request is expected");
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains("Route cannot be '/'", content, "Bad request is expected");
     }
@@ -50,7 +50,7 @@ public class ApiTests : SimulationTestBase
             SimulationsDataEntryModel.PersistenceOnce,
             SimulationsDataEntryModel.ResponseOK200, "Test response", responseContentType: "text/plain"));
 
-        Assert.AreEqual((int)response.StatusCode, 400, "Bad request is expected");
+        Assert.AreEqual(400, (int)response.StatusCode, "Bad request is expected");
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains("The Method field is required", content, "Bad request is expected");
     }
@@ -62,7 +62,7 @@ public class ApiTests : SimulationTestBase
             SimulationsDataEntryModel.PersistenceOnce,
             0, "Test response", responseContentType: "text/plain"));
 
-        Assert.AreEqual((int)response.StatusCode, 400, "Bad request is expected");
+        Assert.AreEqual(400, (int)response.StatusCode, "Bad request is expected");
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains("ResponseStatusCode is not valid", content, "Bad request is expected");
     }
@@ -76,7 +76,7 @@ public class ApiTests : SimulationTestBase
             SimulationsDataEntryModel.PersistenceOnce,
             200, "Test response", responseContentType: "text/plain"));
 
-        Assert.AreEqual((int)response.StatusCode, 400, "Bad request is expected");
+        Assert.AreEqual(400, (int)response.StatusCode, "Bad request is expected");
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains($"Method '{method}' is not allowed", content, "Bad request is expected");
     }
@@ -94,7 +94,7 @@ public class ApiTests : SimulationTestBase
             SimulationsDataEntryModel.PersistenceOnce,
             200, "Test response", responseContentType: "text/plain"));
 
-        Assert.AreEqual((int)response.StatusCode, 400, "Bad request is expected");
+        Assert.AreEqual(400, (int)response.StatusCode, "Bad request is expected");
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains($"Route '{route}' is not allowed", content, "Bad request is expected");
     }

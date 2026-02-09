@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="MyShop/MyShop.csproj" />
+  <Project Path="Sim.Api.Tests/Sim.Api.Tests.csproj" />
+  <Project Path="Sim.Api/Sim.Api.csproj" />
+</Solution>

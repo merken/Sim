@@ -1,12 +1,8 @@
-using System.Globalization;
-using System.Text.Json;
 using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Asp.Versioning.Builder;
-using Microsoft.AspNetCore.Mvc.ApiExplorer;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Options;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Sim.Api;
 using Sim.Api.Controllers;
 using Sim.Api.Validators;
@@ -18,7 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.ConfigureApiVersioning();
-builder.Services.AddSwaggerGen(options => { options.OperationFilter<SwaggerDefaultValues>(); });
+builder.Services.AddSwaggerGen(options => { options.CustomSchemaIds(type => type.FullName); });
 
 builder.Services.AddTransient<IConfigureOptions<SwaggerGenOptions>, ConfigureSwaggerOptions>();
 builder.Services.AddApiVersioning(options =>
@@ -34,7 +30,6 @@ builder.Services.AddScoped<DynamicControllerRouteTransformer>();
 
 builder.Services.AddControllers();
 
-builder.Services.AddHttpForwarder();
 var app = builder.Build();
 var versionSet = app.SetupApiVersionSet();
 var apiVersionDescriptionProvider = app.Services.GetRequiredService<IApiVersionDescriptionProvider>();
@@ -89,7 +84,7 @@ internal static class OpenApiSetup
 
     internal static ApiVersionSet SetupApiVersionSet(this WebApplication app)
     {
-        var versionSet = app.NewApiVersionSet()
+        ApiVersionSet versionSet = app.NewApiVersionSet()
             .HasApiVersion(new ApiVersion(1.0))
             .ReportApiVersions()
             .Build();
@@ -101,7 +96,7 @@ internal class ConfigureSwaggerOptions(IApiVersionDescriptionProvider provider) 
 {
     public void Configure(SwaggerGenOptions options)
     {
-        foreach (var description in provider.ApiVersionDescriptions)
+        foreach (ApiVersionDescription description in provider.ApiVersionDescriptions)
         {
             options.SwaggerDoc(description.GroupName, CreateInfoForApiVersion(description));
         }
@@ -122,56 +117,5 @@ internal class ConfigureSwaggerOptions(IApiVersionDescriptionProvider provider) 
         }
 
         return info;
-    }
-}
-
-internal class SwaggerDefaultValues : IOperationFilter
-{
-    public void Apply(OpenApiOperation operation, OperationFilterContext context)
-    {
-        var apiDescription = context.ApiDescription;
-        operation.Deprecated |= apiDescription.IsDeprecated();
-
-        foreach (var responseType in context.ApiDescription.SupportedResponseTypes)
-        {
-            var responseKey = responseType.IsDefaultResponse
-                ? "default"
-                : responseType.StatusCode.ToString(CultureInfo.InvariantCulture);
-            var response = operation.Responses[responseKey];
-
-            foreach (var contentType in response.Content.Keys)
-            {
-                if (responseType.ApiResponseFormats.All(x => x.MediaType != contentType))
-                {
-                    response.Content.Remove(contentType);
-                }
-            }
-        }
-
-        if (operation.Parameters == null)
-        {
-            return;
-        }
-
-        foreach (var parameter in operation.Parameters)
-        {
-            var description = apiDescription.ParameterDescriptions.FirstOrDefault(p => p.Name == parameter.Name);
-            if (description == null)
-                continue;
-
-            parameter.Description ??= description.ModelMetadata?.Description;
-
-            if (parameter.Schema.Default == null &&
-                description.DefaultValue != null &&
-                description.DefaultValue is not DBNull &&
-                description.ModelMetadata is ModelMetadata modelMetadata)
-            {
-                // REF: https://github.com/Microsoft/aspnet-api-versioning/issues/429#issuecomment-605402330
-                var json = JsonSerializer.Serialize(description.DefaultValue, modelMetadata.ModelType);
-                parameter.Schema.Default = OpenApiAnyFactory.CreateFromJson(json);
-            }
-
-            parameter.Required |= description.IsRequired;
-        }
     }
 }
