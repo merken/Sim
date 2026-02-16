@@ -46,7 +46,7 @@ public class DynamicController(ISimulationsDataStore simulationsDataStore, ILogg
             HttpContext.Response.ContentType = entry.ResponseContentType;
 
         if (entry.ResponseStatusCode != 200)
-            return StatusCode(entry.ResponseStatusCode, entry.ResponseBody);
+            HttpContext.Response.StatusCode = entry.ResponseStatusCode;
 
         await HttpContext.Response.WriteAsync(entry.ResponseBody, cancellationToken);
 
