@@ -5,7 +5,7 @@ namespace Sim.Api;
 
 internal class OutOfTapeException(string tape) : Exception(tape);
 
-public class ExceptionHandlingMiddleware(RequestDelegate next)
+public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
 {
     public async Task InvokeAsync(HttpContext httpContext)
     {
@@ -43,17 +43,24 @@ public class ExceptionHandlingMiddleware(RequestDelegate next)
                     break;
 
                 default:
-                    var message = exception.Message;
-                    message += System.Environment.NewLine + exception.StackTrace;
+                    // Log the full exception details on the server only.
+                    // The client gets a generic message (no stack trace, no internal paths).
+                    logger.LogError(exception, "Unhandled exception for {method} {path}",
+                        httpContext.Request.Method, httpContext.Request.Path);
                     problemDetails = new ProblemDetails
                     {
                         Status = StatusCodes.Status500InternalServerError,
                         Title = "Server error",
-                        Detail = message,
+                        Detail = "An internal error occurred. Check the server logs for details.",
                         Extensions = extensions
                     };
                     break;
             }
+
+            if (httpContext.Response.HasStarted)
+                return;
+
+            httpContext.Response.StatusCode = problemDetails.Status.Value;
 
             await httpContext.Response
                 .WriteAsJsonAsync(problemDetails, cancellationToken);

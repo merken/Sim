@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Sim.Api.Controllers;
 
 namespace Sim.Api.Validators;
@@ -16,19 +17,35 @@ public static class RouteValidations
 
     public static List<string> DisallowedMethods = new() { "CONNECT", "TRACE" };
 
-    public static List<string> DisallowedRoutes =
+    public static List<string> DisallowedRoutePrefixes =
         new()
         {
             "/swagger",
-            "/swagger/index.html",
-            "/api/simulations",
-            "/api/simulations/purge",
-            "/api/simulations/file"
+            "/api/simulations"
         };
+
+    /// <summary>
+    /// Normalizes a route for safe comparison: lowercase, single leading slash,
+    /// no duplicate slashes, no trailing slash.
+    /// </summary>
+    public static string NormalizeRoute(string route)
+    {
+        var normalized = route.Trim().ToLowerInvariant();
+        while (normalized.Contains("//"))
+            normalized = normalized.Replace("//", "/");
+        if (normalized.Length > 1)
+            normalized = normalized.TrimEnd('/');
+        if (!normalized.StartsWith('/'))
+            normalized = $"/{normalized}";
+        return normalized;
+    }
 }
 
 public class SimulationsDataEntryModelValidator : IValidator<SimulationsDataEntryModel>
 {
+    public const int MaxTimeoutInMs = 30_000;
+    public static readonly TimeSpan RegexMatchTimeout = TimeSpan.FromSeconds(1);
+
     public async Task Validate(SimulationsDataEntryModel model, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(model.Route))
@@ -40,13 +57,41 @@ public class SimulationsDataEntryModelValidator : IValidator<SimulationsDataEntr
         if (model.ResponseStatusCode < 100 || model.ResponseStatusCode > 599)
             throw new ValidationException($"ResponseStatusCode is not valid: {model.ResponseStatusCode}");
 
-        if (RouteValidations.DisallowedMethods.Contains(model.Method.ToUpper()))
+        var method = model.Method?.ToUpperInvariant();
+
+        if (method is null || RouteValidations.DisallowedMethods.Contains(method))
             throw new ValidationException($"Method '{model.Method}' is not allowed");
 
-        if (RouteValidations.DisallowedRoutes.Contains(model.Route.ToLower()))
+        if (!RouteValidations.AllowedMethods.Contains(method))
+            throw new ValidationException($"Method '{model.Method}' is not part of the allowed methods");
+
+        var normalizedRoute = RouteValidations.NormalizeRoute(model.Route);
+        if (RouteValidations.DisallowedRoutePrefixes.Any(prefix => normalizedRoute.StartsWith(prefix)))
             throw new ValidationException($"Route '{model.Route}' is not allowed");
 
-        if (!RouteValidations.AllowedMethods.Contains(model.Method.ToUpper()))
-            throw new ValidationException($"Method '{model.Method}' is not part of the allowed methods");
+        if (model.TimeoutInMs < 0 || model.TimeoutInMs > MaxTimeoutInMs)
+            throw new ValidationException(
+                $"TimeoutInMs is not valid: {model.TimeoutInMs}. Allowed range: 0 to {MaxTimeoutInMs}");
+
+        if (!Enum.TryParse<SimulatorDataEntryPersistence>(model.Persistence, out _))
+            throw new ValidationException($"Persistence '{model.Persistence}' is not valid");
+
+        if (!string.IsNullOrEmpty(model.BodyRegex))
+        {
+            try
+            {
+                _ = new Regex(model.BodyRegex, RegexOptions.None, RegexMatchTimeout);
+            }
+            catch (ArgumentException)
+            {
+                throw new ValidationException("BodyRegex is not a valid regular expression");
+            }
+        }
+
+        if (!string.IsNullOrEmpty(model.ResponseContentType) && model.ResponseContentType.Any(char.IsControl))
+            throw new ValidationException("ResponseContentType contains invalid characters");
+
+        if (!string.IsNullOrEmpty(model.FileName) && model.FileName.Any(char.IsControl))
+            throw new ValidationException("FileName contains invalid characters");
     }
 }

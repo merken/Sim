@@ -34,11 +34,15 @@ public interface ISimulationsDataStore
     Task<Guid> AddEntry(SimulatorDataEntry entry, CancellationToken cancellationToken = default);
     Task DeleteEntry(Guid id, CancellationToken cancellationToken = default);
     Task DeleteAllEntries(string? tape, CancellationToken cancellationToken = default);
+
+    int EntryCount { get; }
 }
 
 public class SimulationsDataStore : ISimulationsDataStore
 {
     private readonly SimulatorCache<Guid> _cache = new();
+
+    public int EntryCount => _cache.Count;
 
     public async Task<IEnumerable<SimulatorDataEntry>> GetAllDataEntries(
         CancellationToken cancellationToken = default
@@ -72,9 +76,7 @@ public class SimulationsDataStore : ISimulationsDataStore
         if (cancellationToken.IsCancellationRequested)
             return EntryResult.NoResult();
 
-        var routeToFind = route.Trim();
-        if (!routeToFind.StartsWith('/'))
-            routeToFind = $"/{routeToFind}";
+        var routeToFind = NormalizeRoute(route);
 
         var entries = _cache.AsEnumerable();
 
@@ -105,7 +107,7 @@ public class SimulationsDataStore : ISimulationsDataStore
                         var count = 0;
                         foreach (var entry in queryStrings)
                             foreach (var parameter in e.Value.QueryParameters)
-                                if (String.Equals(parameter, entry, StringComparison.CurrentCultureIgnoreCase))
+                                if (String.Equals(parameter, entry, StringComparison.OrdinalIgnoreCase))
                                     count++;
                         return new { Count = count, Value = e };
                     })
@@ -162,10 +164,9 @@ public class SimulationsDataStore : ISimulationsDataStore
 
         foreach (var cacheEntry in _cache)
         {
-            if (String.IsNullOrEmpty(cacheEntry.Value.BodyRegex))
-                continue; // skip if no regex is defined
-            var regex = new Regex(cacheEntry.Value.BodyRegex);
-            if (regex.IsMatch(routeToFind) && cacheEntry.Value.Method == new HttpMethod(method))
+            if (cacheEntry.Value.CompiledBodyRegex is null)
+                continue; // skip if no valid regex is defined
+            if (SafeIsMatch(cacheEntry.Value.CompiledBodyRegex, routeToFind) && cacheEntry.Value.Method == new HttpMethod(method))
             {
                 return EntryResult.WithResult(cacheEntry.Key);
             }
@@ -174,19 +175,44 @@ public class SimulationsDataStore : ISimulationsDataStore
         return EntryResult.NoResult();
     }
 
+    /// <summary>
+    /// Runs a regex match and treats a match timeout as "no match".
+    /// This protects the service from denial of service through pathological patterns.
+    /// </summary>
+    private static bool SafeIsMatch(Regex regex, string input)
+    {
+        try
+        {
+            return regex.IsMatch(input);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private static string NormalizeRoute(string route)
+    {
+        var normalized = route.Trim();
+        if (!normalized.StartsWith('/'))
+            normalized = $"/{normalized}";
+        if (normalized.Length > 1)
+            normalized = normalized.TrimEnd('/');
+        return normalized;
+    }
+
     private Guid? FindByBodyRegex(IEnumerable<KeyValuePair<Guid, SimulatorDataEntry>> entries, string body)
     {
         if (string.IsNullOrEmpty(body))
             return null;
         var possibleMatches = entries
-            .Where(e => !string.IsNullOrWhiteSpace(e.Value.BodyRegex))
+            .Where(e => e.Value.CompiledBodyRegex is not null)
             .OrderBy(e => e.Value.Persistence)
             .ThenBy(e => e.Value.Added)
             .ToList();
         foreach (var entry in possibleMatches)
         {
-            var regex = new Regex(entry.Value.BodyRegex);
-            if (regex.IsMatch(body))
+            if (SafeIsMatch(entry.Value.CompiledBodyRegex!, body))
             {
                 return entry.Key;
             }

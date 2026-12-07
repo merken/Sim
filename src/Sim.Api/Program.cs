@@ -1,14 +1,40 @@
+using System.Threading.RateLimiting;
 using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Asp.Versioning.Builder;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Sim.Api;
 using Sim.Api.Controllers;
+using Sim.Api.Security;
 using Sim.Api.Validators;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Limit the request body size to prevent memory exhaustion (default: 10 MB).
+builder.Services.Configure<KestrelServerOptions>(options =>
+{
+    options.Limits.MaxRequestBodySize =
+        builder.Configuration.GetValue<long?>("Simulator:MaxRequestBodyBytes") ?? 10 * 1024 * 1024;
+});
+
+// Rate limiting: fixed window of 1000 requests per minute per client IP (default).
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    var permitLimit = builder.Configuration.GetValue<int?>("Simulator:RateLimitPerMinute") ?? 1000;
+    options.AddPolicy("sim", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        factory: _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+});
 
 // Add services to the container.
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
@@ -34,9 +60,22 @@ var app = builder.Build();
 var versionSet = app.SetupApiVersionSet();
 var apiVersionDescriptionProvider = app.Services.GetRequiredService<IApiVersionDescriptionProvider>();
 
+if (string.IsNullOrEmpty(builder.Configuration["Simulator:ApiKey"]))
+{
+    app.Logger.LogWarning(
+        "No API key is configured (Simulator:ApiKey). The management endpoints are open. " +
+        "Set Simulator:ApiKey to protect add, delete, and purge operations.");
+}
+
 app.UseRouting();
 
+app.UseRateLimiter();
+
+app.UseMiddleware<SecurityHeadersMiddleware>();
+
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+
+app.UseMiddleware<ApiKeyMiddleware>();
 
 #pragma warning disable ASP0014
 app.UseEndpoints(a =>
@@ -52,19 +91,19 @@ app.UseEndpoints(a =>
 if (!app.Environment.IsProduction())
 {
     app.UseHttpsRedirection();
-}
 
-app.UseSwagger();
-app.UseSwaggerUI((options) =>
-{
-    var descriptions = apiVersionDescriptionProvider.ApiVersionDescriptions;
-    foreach (var description in descriptions)
+    app.UseSwagger();
+    app.UseSwaggerUI((options) =>
     {
-        var url = $"/swagger/{description.GroupName}/swagger.json";
-        var name = description.GroupName.ToUpperInvariant();
-        options.SwaggerEndpoint(url, name);
-    }
-});
+        var descriptions = apiVersionDescriptionProvider.ApiVersionDescriptions;
+        foreach (var description in descriptions)
+        {
+            var url = $"/swagger/{description.GroupName}/swagger.json";
+            var name = description.GroupName.ToUpperInvariant();
+            options.SwaggerEndpoint(url, name);
+        }
+    });
+}
 
 app.Run();
 

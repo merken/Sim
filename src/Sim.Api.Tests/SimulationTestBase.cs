@@ -56,14 +56,16 @@ public abstract class SimulationTestBase
     protected string Tape;
     protected HttpClient SimulatorClient;
 
-    protected void SetUp(bool setupTape = true)
+    protected void SetUp(bool setupTape = true, IDictionary<string, string?>? settings = null, string? environment = null)
     {
         if (setupTape)
             Tape = Guid.NewGuid().ToString();
         var configurationBuilder = new ConfigurationBuilder();
         configurationBuilder.AddJsonFile("testsettings.json");
+        if (settings != null)
+            configurationBuilder.AddInMemoryCollection(settings);
 
-        var factory = new ApiSimulatorWebApplicationFactory<Program>(configurationBuilder.Build());
+        var factory = new ApiSimulatorWebApplicationFactory<Program>(configurationBuilder.Build(), environment);
         SimulatorClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         SimulatorClient.DefaultRequestHeaders.Add(SimulationsDataEntryModel.TapeHeader, Tape);
     }

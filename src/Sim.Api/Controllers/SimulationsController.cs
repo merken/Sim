@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Sim.Api.Security;
 using Sim.Api.Validators;
 
 namespace Sim.Api.Controllers;
@@ -8,8 +9,12 @@ namespace Sim.Api.Controllers;
 public class SimulationsController(
     ISimulationsDataStore simulationsDataStore,
     IValidator<SimulationsDataEntryModel> validator,
-    ILogger<SimulationsController> logger) : Controller
+    ILogger<SimulationsController> logger,
+    IConfiguration configuration) : Controller
 {
+    private long MaxFileBytes => configuration.GetValue<long?>("Simulator:MaxFileBytes") ?? 10 * 1024 * 1024;
+    private int MaxEntries => configuration.GetValue<int?>("Simulator:MaxEntries") ?? 10_000;
+
     [HttpGet]
     public async Task<IActionResult> GetSimulations(CancellationToken cancellationToken)
     {
@@ -25,9 +30,11 @@ public class SimulationsController(
     {
         await validator.Validate(model, cancellationToken);
 
-        logger.LogInformation("Adding entry for {route} {method} {statusCode} {persistence} {tape}", model.Route,
-            model.Method,
-            model.ResponseStatusCode, model.Persistence, model.Tape);
+        EnsureEntryLimitAllowsAdd();
+
+        logger.LogInformation("Adding entry for {route} {method} {statusCode} {persistence} {tape}",
+            LogSanitizer.Sanitize(model.Route), model.Method, model.ResponseStatusCode, model.Persistence,
+            LogSanitizer.Sanitize(model.Tape));
 
         var id = await simulationsDataStore.AddEntry(
             SimulationsDataEntryModel.ToSimulatorDataEntry(model),
@@ -64,20 +71,24 @@ public class SimulationsController(
 
         await validator.Validate(model, cancellationToken);
 
-        if (file.Length < 0)
+        if (file is null || file.Length == 0)
             throw new ValidationException($"file must be provided in the form");
+        if (file.Length > MaxFileBytes)
+            throw new ValidationException($"file is too large: {file.Length} bytes. Maximum allowed size: {MaxFileBytes} bytes");
         if (String.IsNullOrEmpty(model.FileName))
             throw new ValidationException($"fileName must be provided in the form");
         if (String.IsNullOrEmpty(model.ResponseContentType))
             throw new ValidationException($"fileContentType must be provided in the form");
 
-        using var stream = new MemoryStream();
+        EnsureEntryLimitAllowsAdd();
+
+        using var stream = new MemoryStream((int)file.Length);
         await file.CopyToAsync(stream, cancellationToken);
         model.File = stream.ToArray();
 
-        logger.LogInformation("Adding file entry for {route} {method} {statusCode} {persistence} {tape}", model.Route,
-            model.Method,
-            model.ResponseStatusCode, model.Persistence, model.Tape);
+        logger.LogInformation("Adding file entry for {route} {method} {statusCode} {persistence} {tape}",
+            LogSanitizer.Sanitize(model.Route), model.Method, model.ResponseStatusCode, model.Persistence,
+            LogSanitizer.Sanitize(model.Tape));
 
         var id = await simulationsDataStore.AddEntry(
             SimulationsDataEntryModel.ToSimulatorDataEntry(model),
@@ -105,5 +116,12 @@ public class SimulationsController(
         await simulationsDataStore.DeleteAllEntries(tape, cancellationToken);
 
         return Ok();
+    }
+
+    private void EnsureEntryLimitAllowsAdd()
+    {
+        if (simulationsDataStore.EntryCount >= MaxEntries)
+            throw new ValidationException(
+                $"Entry limit reached: {MaxEntries}. Delete or purge entries before adding new ones.");
     }
 }

@@ -1,5 +1,7 @@
 namespace Sim.Api.Controllers;
 
+using Sim.Api.Validators;
+
 public class SimulationsDataEntryModel
 {
     public string Route { get; set; }
@@ -18,8 +20,9 @@ public class SimulationsDataEntryModel
         SimulationsDataEntryModel model
     )
     {
-        var persistence = (SimulatorDataEntryPersistence)
-            Enum.Parse(typeof(SimulatorDataEntryPersistence), model.Persistence);
+        if (!Enum.TryParse(model.Persistence, out SimulatorDataEntryPersistence persistence))
+            throw new ValidationException($"Persistence '{model.Persistence}' is not valid");
+
         var queryCollection = new Dictionary<string, string>();
 
         var route = model.Route.Trim();

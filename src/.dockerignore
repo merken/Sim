@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+**/.git/
+**/.vs/
+**/.idea/
+**/.vscode/
+**/TestFiles/
+**/*.user
+**/.DS_Store

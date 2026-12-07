@@ -1,10 +1,14 @@
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Sim.Api.Security;
 
 namespace Sim.Api.Controllers;
 
 [ApiController]
 [Route("dynamic")]
 [ApiExplorerSettings(IgnoreApi = true)]
+[EnableRateLimiting("sim")]
 public class DynamicController(ISimulationsDataStore simulationsDataStore, ILogger<DynamicController> logger)
     : Controller
 {
@@ -37,7 +41,7 @@ public class DynamicController(ISimulationsDataStore simulationsDataStore, ILogg
             await simulationsDataStore.DeleteEntry(id, cancellationToken);
 
         if (entry.File != null)
-            return File(entry.File, entry.ResponseContentType, entry.FileName);
+            return File(entry.File, entry.ResponseContentType, SanitizeFileName(entry.FileName));
 
         if (entry.ResponseBody == null)
             return StatusCode(entry.ResponseStatusCode);
@@ -51,5 +55,22 @@ public class DynamicController(ISimulationsDataStore simulationsDataStore, ILogg
         await HttpContext.Response.WriteAsync(entry.ResponseBody, cancellationToken);
 
         return new EmptyResult();
+    }
+
+    /// <summary>
+    /// Removes path information and control characters from the file name
+    /// before it goes into the Content-Disposition header.
+    /// </summary>
+    private static string SanitizeFileName(string? fileName)
+    {
+        if (string.IsNullOrEmpty(fileName))
+            return "file";
+
+        var safeName = Path.GetFileName(fileName.Replace('\\', '/'));
+        var builder = new StringBuilder();
+        foreach (var character in safeName)
+            builder.Append(char.IsControl(character) ? '_' : character);
+
+        return builder.Length == 0 ? "file" : builder.ToString();
     }
 }

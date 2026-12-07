@@ -1,5 +1,7 @@
 namespace Sim.Api;
 
+using System.Text.RegularExpressions;
+
 public class SimulatorDataEntry(
     DateTime added,
     string route,
@@ -29,6 +31,27 @@ public class SimulatorDataEntry(
     public byte[]? File { get; private set; } = file;
     public string? FileName { get; private set; } = fileName;
     public int? TimeoutInMs { get; } = timeoutInMs;
+
+    /// <summary>
+    /// Precompiled body regex with a match timeout to prevent denial of service
+    /// through catastrophic backtracking. Null when no valid regex is defined.
+    /// </summary>
+    public Regex? CompiledBodyRegex { get; } = CreateCompiledRegex(bodyRegex);
+
+    private static Regex? CreateCompiledRegex(string? pattern)
+    {
+        if (string.IsNullOrWhiteSpace(pattern))
+            return null;
+
+        try
+        {
+            return new Regex(pattern, RegexOptions.None, Validators.SimulationsDataEntryModelValidator.RegexMatchTimeout);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
 
     public void DecreasePersistence()
     {

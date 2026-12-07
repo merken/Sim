@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
+using Sim.Api.Security;
 
 namespace Sim.Api;
 
@@ -17,8 +18,10 @@ public class DynamicControllerRouteTransformer(
                 (
                     t.GetCustomAttributes(typeof(RouteAttribute), false).FirstOrDefault()
                         as RouteAttribute
-                ).Template
+                )?.Template
             )
+            .Where(template => template is not null)
+            .Select(template => template!)
             .ToArray()
             .Concat(["api/simulations/purge"])
             .ToArray();
@@ -47,7 +50,7 @@ public class DynamicControllerRouteTransformer(
 
         var tape = httpContext.Request.Headers["X-Simulator-Tape"];
         if (!String.IsNullOrEmpty(tape))
-            logger.LogInformation("Tape detected: {tape}", tape);
+            logger.LogInformation("Tape detected: {tape}", LogSanitizer.Sanitize(tape));
 
         var body = await PeekBody(httpContext.Request);
         var entryResult = await simulationsDataStore.FindEntry(
@@ -72,8 +75,9 @@ public class DynamicControllerRouteTransformer(
 
         if (!entryResult.HasResult)
         {
-            logger.LogInformation("No entry found for {route} {method} {tape} {query}", route,
-                httpContext.Request.Method, tape, httpContext.Request.Query);
+            logger.LogInformation("No entry found for {route} {method} {tape} {query}",
+                LogSanitizer.Sanitize(route), httpContext.Request.Method,
+                LogSanitizer.Sanitize(tape), LogSanitizer.Sanitize(httpContext.Request.Query.ToString()));
             return values;
         }
 
@@ -84,24 +88,34 @@ public class DynamicControllerRouteTransformer(
             ["id"] = entryResult.Id
         };
 
-        logger.LogInformation("Matching entry found for {route} {method} {tape} {query} {id}", route,
-            httpContext.Request.Method, tape, httpContext.Request.Query, entryResult.Id);
+        logger.LogInformation("Matching entry found for {route} {method} {tape} {query} {id}",
+            LogSanitizer.Sanitize(route), httpContext.Request.Method,
+            LogSanitizer.Sanitize(tape), LogSanitizer.Sanitize(httpContext.Request.Query.ToString()),
+            entryResult.Id);
 
         return values;
     }
+
+    // Maximum number of body bytes that are read for regex matching.
+    private const int MaxPeekBytes = 1024 * 1024; // 1 MB
 
     private static async Task<string> PeekBody(HttpRequest request)
     {
         try
         {
             request.EnableBuffering();
-            var buffer = new byte[Convert.ToInt32(request.ContentLength)];
-            if (buffer.Length == 0)
-                return string.Empty;
+            using var bufferStream = new MemoryStream();
+            var buffer = new byte[81920];
+            int bytesRead;
+            while (
+                bufferStream.Length < MaxPeekBytes &&
+                (bytesRead = await request.Body.ReadAsync(buffer)) > 0
+            )
+            {
+                bufferStream.Write(buffer, 0, bytesRead);
+            }
 
-            var encoding = new UTF8Encoding();
-            await request.Body.ReadExactlyAsync(buffer);
-            return encoding.GetString(buffer);
+            return Encoding.UTF8.GetString(bufferStream.GetBuffer(), 0, (int)bufferStream.Length);
         }
         finally
         {
