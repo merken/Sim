@@ -50,6 +50,14 @@ public class SimulationsDataEntryModel
             }
         }
 
+        // Normalize the stored route so it matches the normalization that
+        // SimulationsDataStore.FindEntry applies to incoming requests:
+        // collapse duplicate slashes and remove the trailing slash.
+        while (route.Contains("//"))
+            route = route.Replace("//", "/");
+        if (route.Length > 1)
+            route = route.TrimEnd('/');
+
         return new SimulatorDataEntry(
             DateTime.UtcNow,
             route,

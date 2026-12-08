@@ -194,6 +194,8 @@ public class SimulationsDataStore : ISimulationsDataStore
     private static string NormalizeRoute(string route)
     {
         var normalized = route.Trim();
+        while (normalized.Contains("//"))
+            normalized = normalized.Replace("//", "/");
         if (!normalized.StartsWith('/'))
             normalized = $"/{normalized}";
         if (normalized.Length > 1)

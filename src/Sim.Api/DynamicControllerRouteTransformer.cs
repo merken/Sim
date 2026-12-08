@@ -44,7 +44,7 @@ public class DynamicControllerRouteTransformer(
 
         if (IsSwaggerRoute(route))
         {
-            logger.LogInformation("Swagger route detected: {route}", route);
+            logger.LogInformation("Swagger route detected: {route}", LogSanitizer.Sanitize(route));
             return values;
         }
 

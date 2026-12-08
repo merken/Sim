@@ -1,9 +1,9 @@
 # Sim, an API Simulator 
 
-Build the sim docker image from the ./src directory:
+Build the sim docker image from the ./src/Sim.Api directory:
 
 ```
-docker build -f Sim.Api/Dockerfile -t sim .
+docker build -f Dockerfile -t sim .
 ```
 
 Run 3 containers for the CartApi, ProductsApi and PaymentApi:

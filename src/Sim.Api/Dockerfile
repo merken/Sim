@@ -9,9 +9,9 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY . .
-COPY Sim.Api/appsettings.docker.json /src/Sim.Api/appsettings.json
+COPY ./appsettings.docker.json ./appsettings.json
 
-WORKDIR "/src/Sim.Api"
+WORKDIR "."
 RUN dotnet build "Sim.Api.csproj" -c Release
 
 # This is the publishing image ============================================================
@@ -22,6 +22,6 @@ RUN dotnet publish "Sim.Api.csproj" -c Release -o /app/publish /p:UseAppHost=fal
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
-# Run as the non-root user that the official dotnet images provide.
-USER $APP
+# Run as the non-root user that the official dotnet images provide (uid 1654).
+USER app
 ENTRYPOINT ["dotnet", "Sim.Api.dll"]

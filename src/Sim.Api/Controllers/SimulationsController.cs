@@ -111,7 +111,7 @@ public class SimulationsController(
     [Route("purge")]
     public async Task<IActionResult> DeleteAllSimulations(string? tape, CancellationToken cancellationToken)
     {
-        logger.LogInformation("Purging all entries for tape {tape}", tape);
+        logger.LogInformation("Purging all entries for tape {tape}", LogSanitizer.Sanitize(tape));
 
         await simulationsDataStore.DeleteAllEntries(tape, cancellationToken);
 

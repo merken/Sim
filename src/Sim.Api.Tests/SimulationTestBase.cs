@@ -58,8 +58,9 @@ public abstract class SimulationTestBase
 
     protected void SetUp(bool setupTape = true, IDictionary<string, string?>? settings = null, string? environment = null)
     {
-        if (setupTape)
-            Tape = Guid.NewGuid().ToString();
+        // SetUp(false) must produce a truly tape-less client: clear the old tape
+        // and only add the header when a tape is set.
+        Tape = setupTape ? Guid.NewGuid().ToString() : null;
         var configurationBuilder = new ConfigurationBuilder();
         configurationBuilder.AddJsonFile("testsettings.json");
         if (settings != null)
@@ -67,7 +68,8 @@ public abstract class SimulationTestBase
 
         var factory = new ApiSimulatorWebApplicationFactory<Program>(configurationBuilder.Build(), environment);
         SimulatorClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        SimulatorClient.DefaultRequestHeaders.Add(SimulationsDataEntryModel.TapeHeader, Tape);
+        if (!string.IsNullOrEmpty(Tape))
+            SimulatorClient.DefaultRequestHeaders.Add(SimulationsDataEntryModel.TapeHeader, Tape);
     }
 
     protected async Task<HttpResponseMessage> AddSimulatorEntry(SimulationsDataEntryModel dataEntryModel)
