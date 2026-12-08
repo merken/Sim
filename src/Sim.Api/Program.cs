@@ -90,8 +90,6 @@ app.UseEndpoints(a =>
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsProduction())
 {
-    app.UseHttpsRedirection();
-
     app.UseSwagger();
     app.UseSwaggerUI((options) =>
     {
@@ -104,6 +102,8 @@ if (!app.Environment.IsProduction())
         }
     });
 }
+else
+    app.UseHttpsRedirection();
 
 app.Run();
 
