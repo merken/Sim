@@ -117,6 +117,14 @@ public class FakeAuthTests : SimulationTestBase
         Assert.AreEqual(0, list.RootElement.EnumerateArray().Count());
     }
 
+    [TestMethod]
+    public async Task DeleteProvider_UnknownId_Returns200()
+    {
+        var response = await SimulatorClient.DeleteAsync($"/api/auth/{Guid.NewGuid()}");
+
+        Assert.AreEqual(200, (int)response.StatusCode, "Deleting an unknown provider is a no-op, not an error");
+    }
+
     // ---------- OAuth flow ----------
 
     [TestMethod]
@@ -335,6 +343,174 @@ public class FakeAuthTests : SimulationTestBase
         Assert.AreEqual("invalid_request", await ReadOAuthErrorAsync(response));
     }
 
+    [TestMethod]
+    public async Task OAuth_Authorize_AdditionalCallback_IsAccepted()
+    {
+        await AddAuthProviderAsync(OAuthPayload() with { AdditionalCallbacks = ["http://localhost:3000/extra"] });
+
+        var response = await SimulatorClient.GetAsync(OAuthAuthorizeUrl(
+            clientId: ClientId,
+            extra: $"redirect_uri={Uri.EscapeDataString("http://localhost:3000/extra")}"));
+
+        Assert.AreEqual(302, (int)response.StatusCode);
+        Assert.StartsWith("http://localhost:3000/extra", response.Headers.Location!.ToString());
+    }
+
+    [TestMethod]
+    public async Task OAuth_Authorize_EmptyRegisteredScopes_AcceptsAnyScope()
+    {
+        await AddAuthProviderAsync(OAuthPayload() with { Scopes = [] });
+
+        var response = await SimulatorClient.GetAsync(OAuthAuthorizeUrl(
+            clientId: ClientId,
+            extra: $"redirect_uri={Uri.EscapeDataString(Callback)}&scope=admin"));
+
+        Assert.AreEqual(302, (int)response.StatusCode, "An empty registered scope list accepts any scope");
+    }
+
+    [TestMethod]
+    public async Task OAuth_Token_AcceptsJsonBody()
+    {
+        await AddAuthProviderAsync(OAuthPayload());
+        var code = await RunOAuthAuthorizeAsync();
+
+        var payload = new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["client_id"] = ClientId,
+            ["code"] = code,
+            ["redirect_uri"] = Callback
+        };
+        var response = await SimulatorClient.PostAsync("/auth/oauth/token",
+            new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"));
+
+        Assert.AreEqual(200, (int)response.StatusCode, "The token endpoint must accept a JSON body");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.IsFalse(string.IsNullOrEmpty(body.RootElement.GetProperty("access_token").GetString()));
+    }
+
+    [TestMethod]
+    public async Task OAuth_Token_CodeGrant_WithOpenIdScope_IssuesIdToken()
+    {
+        await AddAuthProviderAsync(OAuthPayload());
+        var code = await RunOAuthAuthorizeAsync();
+
+        var (response, body) = await RequestTokenAsync("/auth/oauth/token", new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["client_id"] = ClientId,
+            ["code"] = code,
+            ["redirect_uri"] = Callback
+        });
+
+        Assert.AreEqual(200, (int)response.StatusCode);
+        Assert.IsTrue(body.TryGetProperty("id_token", out var idToken),
+            "An OAuth code grant with the openid scope must issue an id_token");
+
+        var claims = DecodeJwtPayload(idToken.GetString()!);
+        Assert.AreEqual(ClientId, claims.GetProperty("aud").GetString());
+        Assert.AreEqual("oooooooo-oooo-oooo-oooo-oooooooooooo", claims.GetProperty("sub").GetString());
+        Assert.AreEqual("OAuth User", claims.GetProperty("name").GetString());
+        StringAssert.Contains(claims.GetProperty("scp").GetString()!, "openid");
+    }
+
+    [TestMethod]
+    public async Task OAuth_Token_AuthorizationCode_MissingCode_ReturnsInvalidRequest()
+    {
+        await AddAuthProviderAsync(OAuthPayload());
+
+        var (response, body) = await RequestTokenAsync("/auth/oauth/token", new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["client_id"] = ClientId
+        });
+
+        Assert.AreEqual(400, (int)response.StatusCode);
+        Assert.AreEqual("invalid_request", body.GetProperty("error").GetString());
+    }
+
+    [TestMethod]
+    public async Task OAuth_Token_UnknownClient_ReturnsInvalidClient()
+    {
+        await AddAuthProviderAsync(OAuthPayload());
+
+        var (response, body) = await RequestTokenAsync("/auth/oauth/token", new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["client_id"] = "unknown-client",
+            ["code"] = "any-code",
+            ["redirect_uri"] = Callback
+        });
+
+        Assert.AreEqual(400, (int)response.StatusCode);
+        Assert.AreEqual("invalid_client", body.GetProperty("error").GetString());
+    }
+
+    [TestMethod]
+    public async Task OAuth_Token_RefreshGrant_ScopeEscalation_ReturnsInvalidScope()
+    {
+        await AddAuthProviderAsync(OAuthPayload());
+        var code = await RunOAuthAuthorizeAsync();
+
+        var (_, tokens) = await RequestTokenAsync("/auth/oauth/token", new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["client_id"] = ClientId,
+            ["code"] = code,
+            ["redirect_uri"] = Callback
+        });
+        var refreshToken = tokens.GetProperty("refresh_token").GetString()!;
+
+        var (response, body) = await RequestTokenAsync("/auth/oauth/token", new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["client_id"] = ClientId,
+            ["refresh_token"] = refreshToken,
+            ["scope"] = "admin"
+        });
+
+        Assert.AreEqual(400, (int)response.StatusCode);
+        Assert.AreEqual("invalid_scope", body.GetProperty("error").GetString(),
+            "A refresh must not escalate beyond the granted scopes");
+    }
+
+    [TestMethod]
+    public async Task OAuth_Token_ClientCredentials_UnregisteredScope_ReturnsInvalidScope()
+    {
+        await AddAuthProviderAsync(OAuthPayload());
+
+        var (response, body) = await RequestTokenAsync("/auth/oauth/token", new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials",
+            ["client_id"] = ClientId,
+            ["scope"] = "admin"
+        });
+
+        Assert.AreEqual(400, (int)response.StatusCode);
+        Assert.AreEqual("invalid_scope", body.GetProperty("error").GetString());
+    }
+
+    [TestMethod]
+    public async Task OAuth_Token_ExpiredCode_ReturnsInvalidGrant()
+    {
+        await AddAuthProviderAsync(OAuthPayload() with { CodeLifetimeSeconds = 1 });
+        var code = await RunOAuthAuthorizeAsync();
+
+        await Task.Delay(1500); // The code lifetime above is one second.
+
+        var (response, body) = await RequestTokenAsync("/auth/oauth/token", new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["client_id"] = ClientId,
+            ["code"] = code,
+            ["redirect_uri"] = Callback
+        });
+
+        Assert.AreEqual(400, (int)response.StatusCode);
+        Assert.AreEqual("invalid_grant", body.GetProperty("error").GetString(),
+            "An expired authorization code must be rejected");
+    }
+
     // ---------- MSAL flow ----------
 
     [TestMethod]
@@ -532,6 +708,63 @@ public class FakeAuthTests : SimulationTestBase
         Assert.IsTrue(exp < DateTime.UtcNow.AddSeconds(-30), "The token must already be expired");
     }
 
+    [TestMethod]
+    public async Task Msal_AccessToken_Audience_UsesApiScopeResource()
+    {
+        await AddAuthProviderAsync(MsalPayload());
+
+        var scope = Uri.EscapeDataString("openid profile api://contoso-api/.default");
+        var authResponse = await SimulatorClient.GetAsync(MsalAuthorizeUrl(
+            clientId: ClientId,
+            extra: $"redirect_uri={Uri.EscapeDataString(Callback)}&scope={scope}" +
+                   $"&code_challenge={PkceChallenge}&code_challenge_method=S256"));
+        Assert.AreEqual(302, (int)authResponse.StatusCode);
+        var code = GetQueryValue(authResponse.Headers.Location!.ToString(), "code");
+
+        var (response, body) = await RequestTokenAsync($"/auth/msal/{MsalTenant}/oauth2/v2.0/token",
+            new Dictionary<string, string>
+            {
+                ["grant_type"] = "authorization_code",
+                ["client_id"] = ClientId,
+                ["code"] = code,
+                ["redirect_uri"] = Callback,
+                ["code_verifier"] = PkceVerifier
+            });
+
+        Assert.AreEqual(200, (int)response.StatusCode);
+        var claims = DecodeJwtPayload(body.GetProperty("access_token").GetString()!);
+        Assert.AreEqual("api://contoso-api", claims.GetProperty("aud").GetString(),
+            "An api:// scope must become the access token audience");
+    }
+
+    [TestMethod]
+    public async Task MockUser_ExtraClaims_AppearInIdToken()
+    {
+        await AddAuthProviderAsync(MsalPayload() with
+        {
+            MockUser = new MockUserRecord
+            {
+                ExtraClaims = new Dictionary<string, string> { ["department"] = "engineering" }
+            }
+        });
+
+        var code = await RunMsalAuthorizeAsync();
+        var (response, body) = await RequestTokenAsync($"/auth/msal/{MsalTenant}/oauth2/v2.0/token",
+            new Dictionary<string, string>
+            {
+                ["grant_type"] = "authorization_code",
+                ["client_id"] = ClientId,
+                ["code"] = code,
+                ["redirect_uri"] = Callback,
+                ["code_verifier"] = PkceVerifier
+            });
+
+        Assert.AreEqual(200, (int)response.StatusCode);
+        var claims = DecodeJwtPayload(body.GetProperty("id_token").GetString()!);
+        Assert.AreEqual("engineering", claims.GetProperty("department").GetString(),
+            "Extra claims on the mock user must appear in the token");
+    }
+
     // ---------- Failure simulation ----------
 
     [TestMethod]
@@ -623,6 +856,7 @@ public class FakeAuthTests : SimulationTestBase
         public string Upn { get; init; } = "test.user@contoso.com";
         public string Name { get; init; } = "Test User";
         public string[] Roles { get; init; } = ["reader"];
+        public Dictionary<string, string>? ExtraClaims { get; init; }
     }
 
     private record OAuthPayloadRecord
@@ -631,6 +865,8 @@ public class FakeAuthTests : SimulationTestBase
         public string ClientId { get; init; } = FakeAuthTests.ClientId;
         public string Callback { get; init; } = FakeAuthTests.Callback;
         public string[] Scopes { get; init; } = ["openid", "profile"];
+        public string[]? AdditionalCallbacks { get; init; }
+        public int? CodeLifetimeSeconds { get; init; }
         public MockUserRecord MockUser { get; init; } = new()
         {
             ObjectId = "oooooooo-oooo-oooo-oooo-oooooooooooo",
