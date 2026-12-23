@@ -1,5 +1,37 @@
 # Sim, an API Simulator 
 
+## Run the demo stack with Docker Compose
+
+`compose.yaml` runs the whole demo in one command: three Sim.Api instances
+(CartApi, ProductsApi, PaymentApi), the MyShop Blazor app, and a one-shot seeder
+that registers the fake auth providers and the shop1 simulations.
+
+```
+docker compose up -d --build
+```
+
+Open http://localhost:5260 and click **Sign in**. The services:
+
+| Service | Address |
+|---|---|
+| CartApi simulator | http://localhost:5010 |
+| ProductsApi simulator | http://localhost:5011 |
+| PaymentApi simulator | http://localhost:5012 |
+| MyShop | http://localhost:5260 |
+
+Every service uses host networking, so the browser and the MyShop container reach the
+same `localhost` auth URLs. The simulator builds its OIDC discovery document from the
+request host, so MyShop's `appsettings.json` works as-is. Host networking requires
+OrbStack, Docker Desktop 4.29+, or Linux.
+
+The `seed` service runs `docker/seed.sh` once at startup and then exits. It is the
+containerized equivalent of `./setup.sh`, so you do not need to seed by hand. All
+data is in memory and is recreated on each `docker compose up`.
+
+Stop the stack with `docker compose down`.
+
+## Run the simulator and MyShop manually
+
 Build the sim docker image from the ./src/Sim.Api directory:
 
 ```
@@ -186,7 +218,7 @@ validates the id_token signature against the simulator's JWKS keys.
 2. Run MyShop: `dotnet run --project ./src/MyShop` (http profile, port 5260).
 3. Open `/cart`. The shop challenges the request and redirects to the fake provider.
    After the code exchange, MyShop signs you in with a cookie and returns to `/cart`.
-4. The navigation menu shows the signed-in user from the fake tokens (`mockUser` claims).
+4. The navigation menu shows the signed-in user's name and roles from the fake tokens (`mockUser` claims).
 
 Configuration lives in the `Auth` section of `src/MyShop/appsettings.json`:
 
