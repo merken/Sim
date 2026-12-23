@@ -33,6 +33,22 @@
         </div>
 
         <div class="nav-item px-3">
+            <AuthorizeView>
+                <Authorized>
+                    <div class="nav-link text-light">
+                        @context.User.Identity?.Name
+                        <br/>
+                        <small>@string.Join(", ", context.User.FindAll("roles").Select(c => c.Value))</small>
+                    </div>
+                    <a href="/signout" class="nav-link">Sign out</a>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="/signin" class="nav-link">Sign in</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+
+        <div class="nav-item px-3">
             <button class="btn btn-primary" type="submit" @onclick="OnReload">Reload</button>
         </div>
     </nav>

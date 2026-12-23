@@ -5,14 +5,19 @@ using Microsoft.AspNetCore.Mvc;
 namespace Sim.Api.Security;
 
 /// <summary>
-/// Protects the management endpoints (POST/DELETE on /api/simulations) with an API key.
+/// Protects the management endpoints (POST/DELETE on /api/simulations and /api/auth) with an API key.
 /// The key is read from configuration: "Simulator:ApiKey".
 /// If no key is configured, the check is disabled (development mode) and a warning is logged.
 /// </summary>
 public class ApiKeyMiddleware(RequestDelegate next, IConfiguration configuration)
 {
     public const string ApiKeyHeaderName = "X-Simulator-Key";
-    private const string ManagementPathPrefix = "/api/simulations";
+
+    private static readonly string[] ManagementPathPrefixes =
+    [
+        "/api/simulations",
+        "/api/auth"
+    ];
 
     public async Task InvokeAsync(HttpContext httpContext)
     {
@@ -25,7 +30,8 @@ public class ApiKeyMiddleware(RequestDelegate next, IConfiguration configuration
         }
 
         var path = httpContext.Request.Path.Value ?? string.Empty;
-        var isManagementEndpoint = path.StartsWith(ManagementPathPrefix, StringComparison.OrdinalIgnoreCase);
+        var isManagementEndpoint = ManagementPathPrefixes.Any(prefix =>
+            path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         var isWriteOperation =
             HttpMethods.IsPost(httpContext.Request.Method) || HttpMethods.IsDelete(httpContext.Request.Method);
 

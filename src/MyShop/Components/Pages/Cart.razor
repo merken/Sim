@@ -1,4 +1,6 @@
 ﻿@page "/cart"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
 @using MyShop.Business
 @rendermode InteractiveServer
 @attribute [StreamRendering]
