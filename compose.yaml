@@ -58,6 +58,10 @@ services:
     environment:
       ASPNETCORE_URLS: http://localhost:5260
       ASPNETCORE_ENVIRONMENT: Development
+    volumes:
+      # Keep the Data Protection key ring across recreation so sign-in and
+      # antiforgery cookies stay valid (see the Dockerfile for the matching path).
+      - myshop-dataprotection:/home/app/.aspnet/DataProtection-Keys
     depends_on:
       - cartapi
       - productsapi
@@ -75,3 +79,9 @@ services:
       - cartapi
       - productsapi
       - payment
+
+# Named volume that holds MyShop's Data Protection key ring. It survives
+# "docker compose up" / "down" (but not "down -v"), so signed-in sessions and
+# antiforgery cookies remain valid when the container is recreated.
+volumes:
+  myshop-dataprotection:

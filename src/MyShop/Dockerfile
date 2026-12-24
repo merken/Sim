@@ -17,6 +17,10 @@ RUN dotnet publish "MyShop.csproj" -c Release -o /app/publish /p:UseAppHost=fals
 FROM base AS final
 WORKDIR /app
 COPY --from=build /app/publish .
+# compose.yaml mounts a named volume here so the Data Protection key ring survives
+# container recreation. Create it owned by the runtime user; a fresh volume would
+# otherwise be root-owned and the app could not write keys to it.
+RUN mkdir -p /home/app/.aspnet/DataProtection-Keys && chown -R app:app /home/app/.aspnet
 # Run as the non-root user that the official dotnet images provide (uid 1654).
 USER app
 ENTRYPOINT ["dotnet", "MyShop.dll"]
