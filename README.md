@@ -26,7 +26,14 @@ OrbStack, Docker Desktop 4.29+, or Linux.
 
 The `seed` service runs `docker/seed.sh` once at startup and then exits. It is the
 containerized equivalent of `./setup.sh`, so you do not need to seed by hand. All
-data is in memory and is recreated on each `docker compose up`.
+simulator data is in memory and is recreated on each `docker compose up`.
+
+MyShop encrypts the sign-in cookie and the antiforgery token with an ASP.NET Core
+Data Protection key ring. The stack stores that key ring in the named volume
+`myshop-dataprotection`. A container restart or rebuild keeps you signed in and
+avoids "key ... was not found in the key ring" errors. The volume survives
+`docker compose down` and `up`. Only `docker compose down -v` deletes it and signs
+you out.
 
 Stop the stack with `docker compose down`.
 
