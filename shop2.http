@@ -9,18 +9,6 @@ DELETE {{productsApiSimulator}}/api/simulations/purge
 ### Purge all existing simulations from Payment
 DELETE {{paymentApiSimulator}}/api/simulations/purge
 
-### Cart API
-POST {{cartApiSimulator}}/api/simulations
-Content-Type: application/json
-
-{
-  "route" : "/api/cart",
-  "method" : "GET",
-  "persistence" : "Always",
-  "responseStatusCode" : 200,
-  "responseBody": "[\r\n    {\r\n        \"name\": \"Book about Python\",\r\n        \"price\": 55.55\r\n    }\r\n]"
-}
-
 ### Very Pricey Cart API
 POST {{cartApiSimulator}}/api/simulations
 Content-Type: application/json

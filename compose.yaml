@@ -1,0 +1,87 @@
+# MyShop demo stack: three Sim.Api instances + the MyShop Blazor app + a one-shot
+# seeder that registers the fake auth providers and the shop simulations.
+#
+# Why host networking?
+#   The fake sign-in flow needs the browser and the MyShop container to reach the
+#   SAME auth URLs. With host networking every service listens on the host's
+#   loopback interface, so everything is on "localhost":
+#     - CartApi simulator      http://localhost:5010
+#     - ProductsApi simulator  http://localhost:5011
+#     - PaymentApi simulator   http://localhost:5012
+#     - MyShop                 http://localhost:5260
+#   The simulator builds its OIDC discovery document from the request host, so the
+#   endpoints it advertises (localhost:5010) are reachable by the browser AND by the
+#   MyShop container. MyShop's appsettings.json (already pointing at localhost) works
+#   as-is - no URL overrides needed.
+#
+#   Host networking requires OrbStack, Docker Desktop 4.29+, or Linux.
+#
+# Usage:
+#   docker compose up -d --build   # build + start everything; the seeder runs once
+#   open http://localhost:5260     # MyShop, then click "Sign in"
+#   docker compose down            # stop and remove the stack
+#
+# Alternative seeding: instead of the seed service you can run ./setup.sh on the
+# host after "docker compose up -d" - it uses the real auth.http / shop1.http files.
+
+name: myshop
+
+services:
+  cartapi:
+    build: ./src/Sim.Api
+    image: myshop-sim
+    network_mode: host
+    environment:
+      ASPNETCORE_URLS: http://localhost:5010
+      ASPNETCORE_ENVIRONMENT: Development
+
+  productsapi:
+    build: ./src/Sim.Api
+    image: myshop-sim
+    network_mode: host
+    environment:
+      ASPNETCORE_URLS: http://localhost:5011
+      ASPNETCORE_ENVIRONMENT: Development
+
+  payment:
+    build: ./src/Sim.Api
+    image: myshop-sim
+    network_mode: host
+    environment:
+      ASPNETCORE_URLS: http://localhost:5012
+      ASPNETCORE_ENVIRONMENT: Development
+
+  myshop:
+    build: ./src/MyShop
+    image: myshop-app
+    network_mode: host
+    environment:
+      ASPNETCORE_URLS: http://localhost:5260
+      ASPNETCORE_ENVIRONMENT: Development
+    volumes:
+      # Keep the Data Protection key ring across recreation so sign-in and
+      # antiforgery cookies stay valid (see the Dockerfile for the matching path).
+      - myshop-dataprotection:/home/app/.aspnet/DataProtection-Keys
+    depends_on:
+      - cartapi
+      - productsapi
+      - payment
+
+  # One-shot container that seeds the fake auth providers and shop simulations
+  # (the containerized equivalent of ./setup.sh), then exits.
+  seed:
+    image: curlimages/curl:latest
+    network_mode: host
+    volumes:
+      - ./docker/seed.sh:/seed.sh:ro
+    entrypoint: ["/bin/sh", "/seed.sh"]
+    depends_on:
+      - cartapi
+      - productsapi
+      - payment
+
+# Named volume that holds MyShop's Data Protection key ring. It survives
+# "docker compose up" / "down" (but not "down -v"), so signed-in sessions and
+# antiforgery cookies remain valid when the container is recreated.
+volumes:
+  myshop-dataprotection:

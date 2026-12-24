@@ -7,6 +7,10 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Sim.Api;
+using Sim.Api.Auth;
+using Sim.Api.Auth.Controllers;
+using Sim.Api.Auth.Models;
+using Sim.Api.Auth.Validators;
 using Sim.Api.Controllers;
 using Sim.Api.Security;
 using Sim.Api.Validators;
@@ -51,6 +55,13 @@ builder.Services.AddApiVersioning(options =>
 });
 builder.Services.AddSingleton<ISimulationsDataStore, SimulationsDataStore>();
 builder.Services.AddSingleton<IValidator<SimulationsDataEntryModel>, SimulationsDataEntryModelValidator>();
+
+// Fake auth providers (MSAL / OAuth).
+builder.Services.AddSingleton<IFakeAuthProvidersStore, FakeAuthProvidersStore>();
+builder.Services.AddSingleton<AuthorizationCodeStore>();
+builder.Services.AddSingleton<TokenSigner>();
+builder.Services.AddSingleton<AuthFlowHandler>();
+builder.Services.AddSingleton<IValidator<FakeAuthProviderModel>, FakeAuthProviderModelValidator>();
 
 builder.Services.AddScoped<DynamicControllerRouteTransformer>();
 

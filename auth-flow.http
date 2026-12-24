@@ -1,0 +1,57 @@
+@sim=http://localhost:5010
+
+# Interactive sign-in flow for the fake auth providers.
+#
+# These requests need values from a live redirect (code, PKCE verifier, tokens),
+# so they are meant for manual exploration: run them request by request in your
+# IDE (or a browser), and paste the values between steps.
+#
+# Run ./setup.sh first - it registers the providers used here.
+
+### Authorize request (MSAL provider, PKCE flow)
+# Generate a PKCE verifier and challenge first, for example:
+#   VERIFIER=$(openssl rand -base64 48 | tr -d '\n=+/' | cut -c1-64)
+#   CHALLENGE=$(printf '%s' "$VERIFIER" | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')
+#
+# The simulator redirects back to the registered callback with a single-use code:
+#   http://localhost:3000/auth/callback?code=<code>&state=<state>
+GET {{sim}}/auth/msal/contoso.onmicrosoft.com/oauth2/v2.0/authorize?client_id=11111111-2222-3333-4444-555555555555&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fcallback&scope=openid%20profile%20offline_access%20api%3A%2F%2Fcontoso-api%2F.default&state=abc123&code_challenge=REPLACE_WITH_S256_CHALLENGE&code_challenge_method=S256
+
+### Exchange the authorization code for tokens
+# Replace REPLACE_WITH_CODE with the code from the redirect Location header.
+POST {{sim}}/auth/msal/contoso.onmicrosoft.com/oauth2/v2.0/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&client_id=11111111-2222-3333-4444-555555555555&code=REPLACE_WITH_CODE&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fcallback&code_verifier=REPLACE_WITH_PKCE_VERIFIER
+
+### Call the user info endpoint
+# Replace REPLACE_WITH_ACCESS_TOKEN with the access_token from the token response.
+GET {{sim}}/auth/msal/contoso.onmicrosoft.com/oidc/userinfo
+Authorization: Bearer REPLACE_WITH_ACCESS_TOKEN
+
+### Authorize request (generic OAuth provider, no PKCE required)
+GET {{sim}}/auth/oauth/authorize?client_id=22222222-3333-4444-5555-666666666666&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Foauth%2Fcallback&scope=openid%20profile&state=xyz789
+
+### Exchange the authorization code (generic OAuth provider)
+# JSON works here as well: the token endpoint accepts form-encoded and JSON bodies.
+POST {{sim}}/auth/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&client_id=22222222-3333-4444-5555-666666666666&code=REPLACE_WITH_CODE&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Foauth%2Fcallback
+
+### Refresh the tokens (generic OAuth provider)
+# Refresh tokens rotate: every response contains a new refresh_token.
+POST {{sim}}/auth/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&client_id=22222222-3333-4444-5555-666666666666&refresh_token=REPLACE_WITH_REFRESH_TOKEN
+
+### Failure demos (providers registered by auth.http)
+# These show the RFC 6749 error shapes the simulator returns.
+
+# invalid_grant on the token endpoint (HTTP 400):
+#   1. GET {{sim}}/auth/oauth/authorize?client_id=33333333-4444-5555-777777777777&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Foauth%2Fcallback&scope=openid%20profile&state=fail1
+#   2. POST {{sim}}/auth/oauth/token with the returned code -> {"error": "invalid_grant", ...}
+
+# consent_required on the authorize endpoint (HTTP 302 with ?error=consent_required&state=...):
+#   GET {{sim}}/auth/oauth/authorize?client_id=44444444-5555-6666-888888888888&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Foauth%2Fcallback&scope=openid%20profile&state=fail2

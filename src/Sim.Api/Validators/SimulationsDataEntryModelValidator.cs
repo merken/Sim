@@ -21,7 +21,10 @@ public static class RouteValidations
         new()
         {
             "/swagger",
-            "/api/simulations"
+            "/api/simulations",
+            // Reserved for the fake auth provider setup and runtime routes.
+            "/api/auth",
+            "/auth"
         };
 
     /// <summary>

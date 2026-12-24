@@ -31,6 +31,14 @@ public class DynamicControllerRouteTransformer(
         return route.StartsWith("swagger", StringComparison.OrdinalIgnoreCase);
     }
 
+    private bool IsReservedAuthRoute(string route)
+    {
+        return route.StartsWith("auth/", StringComparison.OrdinalIgnoreCase) ||
+               route.StartsWith("api/auth", StringComparison.OrdinalIgnoreCase) ||
+               route.Equals("auth", StringComparison.OrdinalIgnoreCase) ||
+               route.Equals("api/auth", StringComparison.OrdinalIgnoreCase);
+    }
+
     public override async ValueTask<RouteValueDictionary> TransformAsync(
         HttpContext httpContext,
         RouteValueDictionary values
@@ -47,6 +55,11 @@ public class DynamicControllerRouteTransformer(
             logger.LogInformation("Swagger route detected: {route}", LogSanitizer.Sanitize(route));
             return values;
         }
+
+        // Reserved for the fake auth provider controllers. Literal controller routes
+        // win over the catch-all, so the dynamic endpoint only sees these during matching.
+        if (IsReservedAuthRoute(route))
+            return values;
 
         var tape = httpContext.Request.Headers["X-Simulator-Tape"];
         if (!String.IsNullOrEmpty(tape))

@@ -1,0 +1,121 @@
+@sim=http://localhost:5010
+
+# Setup file for the fake auth providers. Run it with httprunner (./setup.sh)
+# or request by request in your IDE.
+#
+# The interactive sign-in flow (authorize, token, userinfo) lives in auth-flow.http,
+# because those requests need values from a live redirect.
+
+### Purge all existing fake auth providers
+DELETE {{sim}}/api/auth
+
+EXPECTED_RESPONSE_STATUS 200
+
+### Register the demo MSAL provider
+POST {{sim}}/api/auth
+Content-Type: application/json
+
+{
+  "provider": "msal",
+  "tenant": "contoso.onmicrosoft.com",
+  "clientId": "11111111-2222-3333-4444-555555555555",
+  "callback": "http://localhost:3000/auth/callback",
+  "scopes": ["openid", "profile", "offline_access", "api://contoso-api/.default"],
+  "mockUser": {
+    "objectId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "upn": "test.user@contoso.com",
+    "name": "Test User",
+    "roles": ["reader"]
+  }
+}
+
+EXPECTED_RESPONSE_STATUS 200
+
+### Register the generic OAuth provider (opaque tokens, PKCE optional)
+POST {{sim}}/api/auth
+Content-Type: application/json
+
+{
+  "provider": "oauth",
+  "clientId": "22222222-3333-4444-5555-666666666666",
+  "callback": "http://localhost:3000/oauth/callback",
+  "scopes": ["openid", "profile"]
+}
+
+EXPECTED_RESPONSE_STATUS 200
+
+### Register the MyShop demo provider
+# The callback must match the address you open MyShop with (http profile: port 5260).
+# The OpenIdConnect handler sends PKCE (S256), which the simulator validates.
+POST {{sim}}/api/auth
+Content-Type: application/json
+
+{
+  "provider": "msal",
+  "tenant": "contoso.onmicrosoft.com",
+  "clientId": "myshop-client",
+  "callback": "http://localhost:5260/signin-oidc",
+  "additionalCallbacks": ["https://localhost:7015/signin-oidc"],
+  "scopes": ["openid", "profile"],
+  "mockUser": {
+    "upn": "shopper@contoso.com",
+    "name": "Shopping User",
+    "roles": ["reader", "buyer"]
+  }
+}
+
+EXPECTED_RESPONSE_STATUS 200
+
+### Register a failure demo provider (forces invalid_grant on the token endpoint)
+POST {{sim}}/api/auth
+Content-Type: application/json
+
+{
+  "provider": "oauth",
+  "clientId": "33333333-4444-5555-777777777777",
+  "callback": "http://localhost:3000/oauth/callback",
+  "failure": "invalid_grant"
+}
+
+EXPECTED_RESPONSE_STATUS 200
+
+### Register a failure demo provider (forces an error on the authorize endpoint)
+POST {{sim}}/api/auth
+Content-Type: application/json
+
+{
+  "provider": "oauth",
+  "clientId": "44444444-5555-6666-888888888888",
+  "callback": "http://localhost:3000/oauth/callback",
+  "failure": "consent_required",
+  "failureStage": "authorize"
+}
+
+EXPECTED_RESPONSE_STATUS 200
+
+### Health check: OIDC discovery points back at the simulator
+GET {{sim}}/auth/msal/contoso.onmicrosoft.com/v2.0/.well-known/openid-configuration
+
+EXPECTED_RESPONSE_STATUS 200
+EXPECTED_RESPONSE_BODY "authorization_endpoint"
+
+### Health check: JWKS publishes the RSA signing key
+GET {{sim}}/auth/msal/contoso.onmicrosoft.com/discovery/v2.0/keys
+
+EXPECTED_RESPONSE_STATUS 200
+EXPECTED_RESPONSE_BODY "RSA"
+
+### Health check: the provider list contains the MyShop client
+GET {{sim}}/api/auth
+
+EXPECTED_RESPONSE_STATUS 200
+EXPECTED_RESPONSE_BODY "myshop-client"
+
+### Health check: the client_credentials grant works without a callback
+POST {{sim}}/auth/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=22222222-3333-4444-5555-666666666666&scope=openid%20profile
+
+EXPECTED_RESPONSE_STATUS 200
+EXPECTED_RESPONSE_BODY "access_token"
