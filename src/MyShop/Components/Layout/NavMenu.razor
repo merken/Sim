@@ -40,7 +40,9 @@
                         <br/>
                         <small>@string.Join(", ", context.User.FindAll("roles").Select(c => c.Value))</small>
                     </div>
-                    <a href="/signout" class="nav-link">Sign out</a>
+                    @* /signout is a non-Blazor endpoint that redirects; enhanced navigation does not
+                       update the page for such redirects (dotnet/aspnetcore#53606), so force a full load. *@
+                    <a href="/signout" class="nav-link" data-enhance-nav="false">Sign out</a>
                 </Authorized>
                 <NotAuthorized>
                     <a href="/signin" class="nav-link">Sign in</a>
