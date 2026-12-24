@@ -70,6 +70,13 @@ builder.Services
 
 builder.Services.AddAuthorization();
 
+// AuthorizeView and AuthorizeRouteView read a cascading Task<AuthenticationState>.
+// This registration supplies it through the DI-based cascading value mechanism,
+// which reaches both static rendering and interactive circuits. Without it,
+// rendering AuthorizeView inside a circuit throws "Authorization requires a
+// cascading parameter of type Task<AuthenticationState>".
+builder.Services.AddCascadingAuthenticationState();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
